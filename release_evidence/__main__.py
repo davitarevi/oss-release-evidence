@@ -7,7 +7,8 @@ import sys
 import tempfile
 
 from . import __version__
-from .core import EvidenceError, create_manifest, encode_manifest, parse_manifest, root_dir, verify
+from .core import EvidenceError, create_manifest, encode_manifest, parse_manifest, root_dir, verify, _unique_object
+from .zipaudit import MAX_BYTES, create_zip_manifest, compare_manifests, import_inventory
 
 
 def atomic_write(path: Path, content: str) -> None:
@@ -30,8 +31,41 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("manifest", type=Path, help="Manifest outside the release directory")
         if cmd == "verify":
             p.add_argument("--json", action="store_true", help="Machine-readable verification report")
+    for cmd in ("create-zip", "verify-zip", "audit-inventory"):
+        p = sub.add_parser(cmd)
+        p.add_argument("archive", type=Path)
+        p.add_argument("manifest", type=Path)
+        p.add_argument("--max-bytes", type=int, default=MAX_BYTES)
+        if cmd != "create-zip":
+            p.add_argument("--json", action="store_true")
+        if cmd == "audit-inventory":
+            p.add_argument("--prefix", default="")
+            p.add_argument("--windows-paths", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command in {"create-zip", "verify-zip", "audit-inventory"}:
+            if args.manifest.is_symlink() or args.manifest.resolve() == args.archive.resolve():
+                raise EvidenceError("manifest must be a separate non-symlink file")
+            actual = create_zip_manifest(args.archive, max_bytes=args.max_bytes)
+            if args.command == "create-zip":
+                atomic_write(args.manifest.resolve(), encode_manifest(actual))
+                print(f"Created manifest for {len(actual['files'])} ZIP members")
+                return 0
+            raw = args.manifest.read_text(encoding="utf-8")
+            listed_only = args.command == "audit-inventory"
+            if listed_only:
+                expected = import_inventory(json.loads(raw, object_pairs_hook=_unique_object), prefix=args.prefix, windows_paths=args.windows_paths)
+            else:
+                expected = parse_manifest(raw)
+            results = compare_manifests(expected, actual, listed_only=listed_only)
+            ok = all(row["status"] == "ok" for row in results)
+            if args.json:
+                print(json.dumps({"ok": ok, "scope": "listed-only" if listed_only else "full", "files": results}, indent=2))
+            else:
+                print("Scope: listed entries only" if listed_only else "Scope: full archive")
+                for row in results:
+                    print(f"{row['status']:>10} {row['path']}")
+            return 0 if ok else 1
         root = root_dir(args.directory)
         destination = args.manifest.resolve()
         if destination.is_relative_to(root):
@@ -52,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             for row in results:
                 print(f"{row['status']:>10} {row['path']}")
         return 0 if ok else 1
-    except (EvidenceError, OSError, UnicodeError) as exc:
+    except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         print(f"release-evidence: {exc}", file=sys.stderr)
         return 2
 
