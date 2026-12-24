@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "oss-release-evidence"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deterministic offline release manifests and integrity reports"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
 authors = [{name = "Davit Arakelyan"}]
 dependencies = []
 classifiers = [

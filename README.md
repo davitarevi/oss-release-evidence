@@ -19,6 +19,20 @@ python -m release_evidence verify dist release-manifest.json --json
 Or install locally using `pip install .` and use the `release-evidence` command.
 The manifest must live outside the artifact directory. Verification returns exit code 0 for a match, 1 for a discrepancy, and 2 for invalid input or I/O errors. Paths are relative to the release directory, and the manifest has no timestamps or host-specific paths.
 
+## ZIP releases and existing inventory formats
+
+Inspect a ZIP without extracting or executing any member:
+
+```sh
+python -m release_evidence create-zip release.zip archive-manifest.json
+python -m release_evidence verify-zip release.zip archive-manifest.json --json
+python -m release_evidence audit-inventory release.zip existing-manifest.json --prefix Release --windows-paths --json
+```
+
+The full ZIP inventory hashes regular-file members by canonical path, rejects unsafe entries and file/directory collisions, and limits declared total uncompressed size (default 2 GiB, configurable with `--max-bytes`). The inventory adapter accepts conventional JSON containing either a `files` or an `artifacts` array, each with a `path`, `size` or `bytes`, and `sha256`. The optional prefix maps relative inventory paths to archive paths; Windows separators are normalized only with an explicit flag.
+
+`audit-inventory` verifies only the listed entries. A successful result does not establish that all file contents were listed. Use the full ZIP manifest for exact file-set verification.
+
 ## Security and scope
 
 The manifest is an integrity inventory, not a signature, provenance attestation, vulnerability scan, or proof that an artifact is safe. Distribute the expected manifest over an authenticated channel, such as a signed release. See [SECURITY.md](SECURITY.md) for the threat model. Use a stable directory during generation and verification; this is not a sandbox for hostile concurrent writers.
