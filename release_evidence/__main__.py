@@ -22,7 +22,11 @@ def atomic_write(path: Path, content: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build and verify offline SHA-256 release manifests")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "checkpoint":
+        from .checkpoint_cli import main as checkpoint_main
+        return checkpoint_main(argv[1:])
+    parser = argparse.ArgumentParser(epilog="Use 'release-evidence checkpoint --help' for RunLedger agent state commands.", description="Build and verify offline SHA-256 release manifests")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
     for cmd in ("create", "verify"):
