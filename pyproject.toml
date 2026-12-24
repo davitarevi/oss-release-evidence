@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oss-release-evidence"
-version = "0.2.0"
-description = "Deterministic offline release manifests and integrity reports"
+version = "0.3.0"
+description = "Offline release integrity and portable AI workflow checkpoint evidence"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -19,6 +19,7 @@ classifiers = [
 ]
 [project.scripts]
 release-evidence = "release_evidence.__main__:main"
+runledger = "release_evidence.checkpoint_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["release_evidence*"]

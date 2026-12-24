@@ -1,6 +1,6 @@
 # OSS Release Evidence
 
-A small, dependency-free Python CLI for open-source maintainers who want a repeatable record of exactly which release artifacts they shipped. It produces a canonical JSON manifest with SHA-256 hashes and byte counts, then compares a release directory against an independently trusted copy of that manifest.
+A dependency-free Python toolkit for open-source maintainers and AI workflow developers, joining release artifact integrity with durable, evidence-backed checkpoint and recovery. Build a canonical SHA-256 manifest for a release; capture, verify, transfer, and resume explicit JSON workflow state using the RunLedger subsystem.
 
 ## Why it exists
 
@@ -18,6 +18,19 @@ python -m release_evidence verify dist release-manifest.json --json
 
 Or install locally using `pip install .` and use the `release-evidence` command.
 The manifest must live outside the artifact directory. Verification returns exit code 0 for a match, 1 for a discrepancy, and 2 for invalid input or I/O errors. Paths are relative to the release directory, and the manifest has no timestamps or host-specific paths.
+
+## RunLedger: checkpoint and recovery for AI workflows
+
+An ephemeral agent can save task-boundary JSON state to an append-only SQLite history, detect stale writes, retry operations idempotently, restore historical state without deleting evidence, and migrate to a new environment via a deterministic recovery ZIP capsule. The receiving runtime checks the entire capsule and an independently retained head digest before importing.
+
+```sh
+runledger --db agent.sqlite commit run-1 --expected 0 --operation checkpoint-1 --state state.json
+runledger --db agent.sqlite seal run-1 --output recovery.zip
+runledger --db restored.sqlite recover --capsule recovery.zip --expected-head YOUR_TRUSTED_HEAD_SHA256
+runledger --db restored.sqlite latest run-1
+```
+
+See [RunLedger integration guide](RUNLEDGER.md) for the Python API, operational limits, and a runnable recovery example. JSON state is caller-supplied, never executable; the tool is not a distributed persistence system or a secrets vault.
 
 ## ZIP releases and existing inventory formats
 
