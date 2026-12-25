@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import copy
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -111,7 +112,7 @@ class CheckpointTests(unittest.TestCase):
     def test_independently_anchored_tail_detection(self):
         self.store.commit("run", 0, "a", {})
         head = self.store.commit("run", 1, "b", {"end": True})["hash"]
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM checkpoints WHERE revision=2")
         with self.assertRaises(CheckpointError):
             self.store.verify("run", head)
@@ -119,7 +120,7 @@ class CheckpointTests(unittest.TestCase):
     def test_tamper_detection(self):
         row = self.store.commit("run", 0, "op", {"secret": "sample"})
         row["state"] = {"secret": "different"}
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE checkpoints SET body=?", (canonical(row),))
         with self.assertRaises(CheckpointError):
             self.store.latest("run")
