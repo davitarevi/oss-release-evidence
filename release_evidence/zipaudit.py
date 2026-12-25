@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import hashlib
+import lzma
+import zlib
 import stat
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile, BadZipFile, LargeZipFile
 
-from .core import CHUNK, SCHEMA, EvidenceError, validate_path, parse_manifest, encode_manifest
+from .core import CHUNK, SCHEMA, EvidenceError, validate_path, parse_manifest, encode_manifest, register_path, path_key, unsafe_link
 
 MAX_ENTRIES = 100_000
 MAX_BYTES = 2 * 1024**3
@@ -15,9 +17,9 @@ MAX_BYTES = 2 * 1024**3
 
 def create_zip_manifest(archive: Path, *, max_bytes: int = MAX_BYTES) -> dict[str, Any]:
     """Hash all regular archive members with conservative size and path checks."""
-    if archive.is_symlink() or not archive.is_file():
+    if not archive.is_file() or unsafe_link(archive.lstat()):
         raise EvidenceError("ZIP input must be a regular, non-symlink file")
-    if max_bytes < 1:
+    if type(max_bytes) is not int or max_bytes < 1:
         raise EvidenceError("max_bytes must be positive")
     try:
         with ZipFile(archive) as z:
@@ -32,18 +34,14 @@ def create_zip_manifest(archive: Path, *, max_bytes: int = MAX_BYTES) -> dict[st
             for info in infos:
                 if info.orig_filename != info.filename:
                     raise EvidenceError("unsupported or truncated ZIP entry name")
-                name = info.filename.rstrip("/") if info.is_dir() else info.filename
+                name = info.filename[:-1] if info.is_dir() else info.filename
                 name = validate_path(name)
-                if name.casefold() in explicit:
+                key = path_key(name)
+                if key in explicit:
                     raise EvidenceError(f"duplicate ZIP entry: {name}")
-                explicit.add(name.casefold())
-                parts = name.split("/")
-                for n in range(1, len(parts)):
-                    parent = "/".join(parts[:n])
-                    previous = seen.get(parent.casefold())
-                    if previous is not None and previous != (parent, True):
-                        raise EvidenceError(f"ZIP path collision: {parent}")
-                    seen[parent.casefold()] = (parent, True)
+                explicit.add(key)
+                if info.create_system == 0 and info.external_attr & 0x400:
+                    raise EvidenceError(f"Windows reparse ZIP entry: {name}")
                 mode = (info.external_attr >> 16) & 0xFFFF
                 filetype = stat.S_IFMT(mode)
                 if filetype not in (0, stat.S_IFREG, stat.S_IFDIR):
@@ -52,11 +50,10 @@ def create_zip_manifest(archive: Path, *, max_bytes: int = MAX_BYTES) -> dict[st
                     raise EvidenceError(f"invalid ZIP directory entry: {name}")
                 if not info.is_dir() and filetype == stat.S_IFDIR:
                     raise EvidenceError(f"invalid ZIP file entry: {name}")
-                prior = seen.get(name.casefold())
-                if prior is not None and not (info.is_dir() and prior == (name, True)):
-                    raise EvidenceError(f"duplicate or colliding ZIP entry: {name}")
-                seen[name.casefold()] = (name, info.is_dir())
+                register_path(seen, name, info.is_dir())
                 if info.is_dir():
+                    if info.file_size:
+                        raise EvidenceError(f"ZIP directory has payload: {name}")
                     continue
                 if info.flag_bits & 1:
                     raise EvidenceError(f"encrypted ZIP entry: {name}")
@@ -73,7 +70,7 @@ def create_zip_manifest(archive: Path, *, max_bytes: int = MAX_BYTES) -> dict[st
                 files.append({"path": name, "size": count, "sha256": digest.hexdigest()})
             if not files:
                 raise EvidenceError("ZIP contains no regular files")
-    except (BadZipFile, LargeZipFile, NotImplementedError, RuntimeError) as exc:
+    except (BadZipFile, LargeZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error, lzma.LZMAError, UnicodeError) as exc:
         raise EvidenceError(f"invalid or unsupported ZIP: {exc}") from exc
     return {"schema": SCHEMA, "files": sorted(files, key=lambda f: f["path"])}
 

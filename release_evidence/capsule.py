@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-import os
 import stat
 from typing import Any
 from zipfile import ZipFile, ZipInfo, ZIP_STORED, BadZipFile
 
-from .checkpoint import CheckpointStore, CheckpointError, MAX_EXPORT_BYTES, canonical, read_json
-from .core import SCHEMA as MANIFEST_SCHEMA, parse_manifest, encode_manifest
+from .checkpoint import CheckpointStore, CheckpointError, MAX_EXPORT_BYTES, MAX_DOCUMENT_DEPTH, canonical, read_json
+from .core import SCHEMA as MANIFEST_SCHEMA, parse_manifest, encode_manifest, atomic_new_file
 from .zipaudit import create_zip_manifest
 
 PAYLOAD = "checkpoint.json"
@@ -28,24 +27,17 @@ def _info(name: str) -> ZipInfo:
 def seal_capsule(store: CheckpointStore, session: str, output: Path) -> dict[str, Any]:
     """Write a deterministic two-member ZIP at a fresh path; never overwrite."""
     bundle = store.export(session)
-    payload = canonical(bundle, limit=MAX_EXPORT_BYTES)
+    payload = canonical(bundle, limit=MAX_EXPORT_BYTES, max_depth=MAX_DOCUMENT_DEPTH)
     manifest = {"schema": MANIFEST_SCHEMA, "files": [{
         "path": PAYLOAD, "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()
     }]}
     manifest_bytes = encode_manifest(manifest).encode("utf-8")
     if output.is_symlink() or output.resolve() == store.path.resolve():
         raise CheckpointError("capsule output must be a separate new path")
-    fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            with ZipFile(stream, "w") as archive:
-                archive.writestr(_info(PAYLOAD), payload)
-                archive.writestr(_info(MANIFEST), manifest_bytes)
-            stream.flush()
-            os.fsync(stream.fileno())
-    except BaseException:
-        output.unlink(missing_ok=True)
-        raise
+    with atomic_new_file(output) as stream:
+        with ZipFile(stream, "w") as archive:
+            archive.writestr(_info(PAYLOAD), payload)
+            archive.writestr(_info(MANIFEST), manifest_bytes)
     return {"session": session, "head": bundle["head"], "revisions": len(bundle["records"]),
             "payload_sha256": manifest["files"][0]["sha256"]}
 
