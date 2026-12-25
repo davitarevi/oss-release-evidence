@@ -33,7 +33,7 @@ To restore an older snapshot without erasing the audit trail:
 runledger --db worker-a.sqlite restore task-42 --expected 1 --operation restore-001 --revision 1
 ```
 
-`history` lists revisions; `export` and `import` offer a canonical JSON alternative to a ZIP capsule. Export and seal refuse to overwrite an existing path. Exit codes: 0 success, 2 invalid/unverifiable input or I/O failure, 3 optimistic revision conflict.
+`history` lists revisions; `export` and `import` offer a canonical JSON alternative to a ZIP capsule. Export and seal publish a fully written, flushed temporary file through an atomic no-overwrite hard link. A supported local filesystem (NTFS, APFS, ext4 or similar) is required; unsupported filesystems fail safely. A process killed mid-write may leave a private temporary file, not an incomplete final export. Exit codes: 0 success, 2 invalid/unverifiable input or I/O failure, 3 optimistic revision conflict.
 
 ## Python integration
 
@@ -60,5 +60,5 @@ Run `python -m examples.restart_demo` from a checkout for an executable syntheti
 - State is stored as plaintext JSON. Never store API keys, private keys, cookies, passwords, sensitive personal information, or access tokens. Use OS-encrypted storage and caller-side filtering if needed. No credential encryption or remote secret provider is implemented.
 - A restore creates a new revision and does not delete history. There is no user-facing pruning or guaranteed secure erasure. The local database is not a distributed database, a remote backup service, a consensus system, or a replacement for an agent scheduler.
 - Persistence covers JSON state supplied explicitly; it does not capture arbitrary RAM, open handles, Python stacks or model internals. Never automatically rerun an external side effect merely because a checkpoint is missing. Exactly-once effects across databases/services need their own idempotency and transaction protocol.
-- Each append validates the existing chain; this trades throughput for complete integrity checks and is intended for bounded local workflows. States are limited to 8 MiB and histories to approximately 128 MiB / 100,000 revisions. Hostile concurrent filesystem writers and unexpected media faults fall outside the threat model.
+- Each append validates the existing chain; this trades throughput for complete integrity checks and is intended for bounded local workflows. States are limited to 8 MiB and 64 levels of JSON nesting, and histories to approximately 128 MiB / 100,000 revisions. The same limits are checked on import. Hostile concurrent filesystem writers and unexpected media faults fall outside the threat model.
 - The capsule is a portable evidence package, not encryption or attestation. Incomplete archives are rejected. ZIP contents are inspected without extraction or execution.

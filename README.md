@@ -52,6 +52,8 @@ The manifest is an integrity inventory, not a signature, provenance attestation,
 
 ## Maintaining the project
 
+Version 0.3.1 separates pathname and open-handle file metadata checks to support modern Windows Python without false mutation reports. Manifest and ZIP path checks also reject reserved Windows names, directory aliases and normalization collisions.
+
 Run tests with `python -m unittest discover -s tests -v`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance and [ROADMAP.md](ROADMAP.md) for planned work. This is an early release; adoption and effectiveness have not yet been established.
 
 MIT licensed.

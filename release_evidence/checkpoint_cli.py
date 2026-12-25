@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 import sqlite3
 import sys
 
-from .checkpoint import CheckpointStore, CheckpointError, RevisionConflict, canonical, read_json, MAX_EXPORT_BYTES, MAX_STATE_BYTES
-from .core import EvidenceError
+from .checkpoint import CheckpointStore, CheckpointError, RevisionConflict, canonical, read_json, MAX_EXPORT_BYTES, MAX_STATE_BYTES, MAX_DOCUMENT_DEPTH
+from .core import EvidenceError, atomic_new_file
+from . import __version__
 from .capsule import seal_capsule, recover_capsule
 
 
@@ -18,23 +18,22 @@ def _load(path: Path, limit: int):
 
 
 def _emit(data) -> None:
-    print(canonical(data, limit=MAX_EXPORT_BYTES).decode("utf-8"))
+    raw = canonical(data, limit=MAX_EXPORT_BYTES, max_depth=MAX_DOCUMENT_DEPTH) + b"\n"
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is None:
+        sys.stdout.write(raw.decode("utf-8"))
+    else:
+        buffer.write(raw)
+        buffer.flush()
 
 
 def _write_new(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data + b"\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
-
+    with atomic_new_file(path) as stream:
+        stream.write(data + b"\n")
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="release-evidence checkpoint", description="Transactional local AI workflow checkpoints")
+    parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--db", required=True, type=Path, help="Local SQLite ledger path")
     sub = parser.add_subparsers(dest="command", required=True)
     for action in ("commit", "restore", "latest", "history", "verify", "export", "seal"):
@@ -74,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
             result = store.verify(args.session, args.expected_head)
         elif args.command == "export":
             bundle = store.export(args.session)
-            _write_new(args.output, canonical(bundle, limit=MAX_EXPORT_BYTES - 1))
+            _write_new(args.output, canonical(bundle, limit=MAX_EXPORT_BYTES - 1, max_depth=MAX_DOCUMENT_DEPTH))
             result = {"session": bundle["session"], "head": bundle["head"], "revisions": len(bundle["records"])}
         elif args.command == "seal":
             result = seal_capsule(store, args.session, args.output)

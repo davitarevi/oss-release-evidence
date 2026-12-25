@@ -12,13 +12,18 @@ from .zipaudit import MAX_BYTES, create_zip_manifest, compare_manifests, import_
 
 
 def atomic_write(path: Path, content: str) -> None:
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as f:
-        tmp = Path(f.name)
-        f.write(content)
+    tmp = None
     try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(content)
+            f.flush()
+            import os
+            os.fsync(f.fileno())
         tmp.replace(path)
     finally:
-        tmp.unlink(missing_ok=True)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -90,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             for row in results:
                 print(f"{row['status']:>10} {row['path']}")
         return 0 if ok else 1
-    except (EvidenceError, OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+    except (ValueError, OSError, UnicodeError, RecursionError) as exc:
         print(f"release-evidence: {exc}", file=sys.stderr)
         return 2
 
